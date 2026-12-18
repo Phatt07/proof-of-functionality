@@ -1,0 +1,10 @@
+{
+  "name": "poof",
+  "description": "Proof of functionality: record a feature working in a real browser, fix what the take shows broken, and re-record until it holds.",
+  "version": "0.1.0",
+  "author": { "name": "Phatt07", "url": "https://github.com/Phatt07" },
+  "homepage": "https://github.com/Phatt07/proof-of-functionality",
+  "repository": "https://github.com/Phatt07/proof-of-functionality",
+  "license": "MIT",
+  "keywords": ["playwright", "video", "demo", "pull-request", "verification"]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "proof-of-functionality",
+  "description": "Proof of functionality (poof): demo videos that show a PR works",
+  "owner": { "name": "Phatt07" },
+  "plugins": [
+    {
+      "name": "poof",
+      "source": "./",
+      "description": "Record a feature working in a real browser, fix what the take shows broken, and re-record until it holds."
+    }
+  ]
+}
