@@ -25,7 +25,6 @@ class Stop extends Error {
   constructor(message, code = 2) { super(message); this.code = code; }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const plain = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, "").replaceAll(homedir(), "~");
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "step";
 const sha = (data) => createHash("sha256").update(data).digest("hex").slice(0, 12);
@@ -117,9 +116,30 @@ function watchExpect(expect) {
   return { expect: watched, seen };
 }
 
-const caption = (color, label, text) => `<div style="position:fixed;left:0;right:0;bottom:0;padding:14px 20px;background:#0b1020f2;color:#fff;
-  font:500 18px/1.4 system-ui,sans-serif;display:flex;gap:14px;align-items:center;border-top:4px solid ${color}">
-  <span style="background:${color};color:#fff;font-weight:700;border-radius:6px;padding:2px 10px;white-space:nowrap">${esc(label)}</span><span>${esc(text)}</span></div>`;
+// Captions are drawn in the page, so they have to survive the page: styles go through CSSOM because a strict
+// Content-Security-Policy blocks inline ones, the popover puts them above open dialogs, and the closed shadow root
+// keeps their text out of the app's own locators.
+function drawCaption({ kind, color, label, text }) {
+  document.querySelector("poof-caption")?.remove();
+  if (!kind) return;
+  const el = (tag, css, content = "") => {
+    const e = document.createElement(tag);
+    e.style.cssText = css;
+    e.textContent = content;
+    return e;
+  };
+  const font = "font:500 18px/1.4 system-ui,sans-serif;color:#fff;";
+  const host = el("poof-caption", "all:initial;position:fixed;inset:0;width:100%;height:100%;border:0;margin:0;padding:0;background:none;overflow:hidden;pointer-events:none;z-index:2147483647");
+  host.setAttribute("aria-hidden", "true");
+  const box = kind === "title"
+    ? el("div", `${font}position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,80vw);padding:28px 32px;border-radius:14px;background:#0b1020f2;text-align:center;box-sizing:border-box`)
+    : el("div", `${font}position:absolute;left:0;right:0;bottom:0;padding:14px 20px;background:#0b1020f2;display:flex;gap:14px;align-items:center;border-top:4px solid ${color}`);
+  if (kind === "title") box.append(el("div", "font-size:26px;font-weight:700", text), el("div", "margin-top:10px;opacity:.75", label));
+  else box.append(el("span", `background:${color};font-weight:700;border-radius:6px;padding:2px 10px;white-space:nowrap`, label), el("span", "", text));
+  host.attachShadow({ mode: "closed" }).append(box);
+  document.documentElement.append(host);
+  if (host.showPopover) { host.popover = "manual"; host.showPopover(); }
+}
 const [BLUE, GREEN, RED] = ["#2563eb", "#15803d", "#b91c1c"];
 
 // Frames come out of the finished video, not the live page, so looking at them is looking at the proof itself.
@@ -187,21 +207,26 @@ async function record(takeFile, opts) {
     await page.goto(url);
     await page.screencast.start({ path: video, size: page.viewportSize() });
     const started = Date.now();
+    let showing = {};
+    const show = (next) => { showing = next; return page.evaluate(drawCaption, showing).catch(() => {}); };
+    page.on("domcontentloaded", () => show(showing)); // a new document starts without it
     const hold = async (color, label, text, name, ms) => {
-      const overlay = await page.screencast.showOverlay(caption(color, label, text));
+      await show({ kind: "bar", color, label, text });
       await sleep(ms);
       if (name) marks.push({ at: (Date.now() - started - ms / 3) / 1000, name });
-      return overlay;
     };
-    await page.screencast.showChapter(claim, { description: `Take ${number}${code.commit ? ` · ${code.commit.slice(0, 7)}${code.dirty ? " + uncommitted changes" : ""}` : ""}`, duration: 2200 });
+    const version = code.commit ? ` · ${code.commit.slice(0, 7)}${code.dirty ? " + uncommitted changes" : ""}` : "";
+    await show({ kind: "title", label: `Take ${number}${version}`, text: claim });
     await sleep(2300);
-    await page.screencast.showActions({ duration: 700, position: "top-right" });
+    await show({});
+    // No action labels: Playwright's would print the value of every fill, passwords included.
+    await page.screencast.showActions({ duration: 700, style: { title: "display:none" } });
 
     const step = async (name, body) => {
       const n = steps.length + 1, before = seen.checks;
       const result = { name, ok: false, checks: 0 };
       steps.push(result);
-      let bar = await hold(BLUE, `Step ${n}`, name, null, 700);
+      await hold(BLUE, `Step ${n}`, name, null, 700);
       try {
         await body();
         await Promise.all(seen.pending.splice(0));
@@ -211,11 +236,9 @@ async function record(takeFile, opts) {
         result.detail = plain(error?.message ?? error).slice(0, 2000);
       }
       result.checks = seen.checks - before;
-      await bar.dispose();
-      bar = result.ok
-        ? await hold(GREEN, result.checks ? "Passed" : "Done", name, `${slug(name)}-ok`, 1000)
-        : await hold(RED, "Failed", `${name}: ${result.error}`, `${slug(name)}-FAILED`, 2600);
-      await bar.dispose();
+      if (result.ok) await hold(GREEN, result.checks ? "Passed" : "Done", name, `${slug(name)}-ok`, 1000);
+      else await hold(RED, "Failed", `${name}: ${result.error}`, `${slug(name)}-FAILED`, 2600);
+      await show({});
       if (!result.ok) throw Object.assign(new Error(result.error), { inStep: true });
     };
 
