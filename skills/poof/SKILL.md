@@ -80,9 +80,9 @@ A pass that looks wrong is a fail. Add a check for what you saw, then go to step
 
 Decide from the frame and the error which of the two is wrong.
 
-- **The app is wrong:** fix the cause in the app, run the repo's own tests, and add a test for it if the repo
-  already has tests that can reach that code (if not, say so in the report; do not bring in a test framework). Commit on the current branch if the user lets you commit, because a take of uncommitted code cannot
-  be posted. Then record again.
+- **The app is wrong:** fix the cause in the app and run the repo's own tests. Add a test if the repo already has tests
+  that can reach that code; if not, say so in the report and do not bring in a test framework. Commit on the current
+  branch if the user lets you commit, because a take of uncommitted code cannot be posted. Then record again.
 - **The script is wrong:** the frame shows the right result but a locator missed it. Fix the locator or the wait.
 
 Never loosen an expected value, drop a step or narrow the claim to get a pass. If the claim itself was wrong, tell the
