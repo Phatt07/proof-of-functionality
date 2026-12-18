@@ -44,6 +44,9 @@ mkdir -p .agents/skills
 cp -R ../proof-of-functionality/skills/poof .agents/skills/
 ```
 
+Commit that folder, or poof will see uncommitted files and refuse to post a take. To keep it out of the project, use
+`~/.agents/skills` instead.
+
 Then tell the agent: `Use the poof skill on this branch.` In Codex you can also type `$poof`.
 
 The skill and recorder are the same for every agent. So far the full loop has only been run with Claude models, so if
