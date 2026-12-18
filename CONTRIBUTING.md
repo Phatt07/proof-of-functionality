@@ -22,5 +22,7 @@ To try your changes in Claude Code, start it with `claude --plugin-dir /path/to/
 - No new dependencies without a strong reason. Playwright is the only one.
 - The recorder decides the verdict. Changes that let a take pass more easily need a test showing why that is right.
 - Uploading stays opt-in.
+- `SKILL.md` stays agent-neutral: only fields from the [Agent Skills spec](https://agentskills.io/specification), and no
+  variables that only one agent fills in.
 - If you change the recorder's behavior, add a test that fails without your change.
 - PRs that change what the video looks like should include a take. Use `/poof`.

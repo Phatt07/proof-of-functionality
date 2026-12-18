@@ -1,7 +1,8 @@
 # Proof of Functionality
 
-**PoF, pronounced "poof".** A Claude Code skill that records your PR working, fixes what the video shows broken, and
-records again until it is clean.
+**PoF, pronounced "poof".** A skill for coding agents that records your PR working, fixes what the video shows broken,
+and records again until it is clean. Works with Claude Code, and with other agents that read
+[Agent Skills](https://agentskills.io), such as Codex, Cursor, Copilot and Gemini CLI.
 
 ![Two takes of a cart. In the first the coupon is lost when the quantity changes, and the take fails. In the second it holds.](docs/demo.gif)
 
@@ -13,14 +14,14 @@ records again until it is clean.
 
 In that demo, all five unit tests passed before the first take. The discount math was right. The screen was wrong.
 
-Coding agents say "done" when the tests pass, and then you check out the branch to find out. `/poof` makes the agent
+Coding agents say "done" when the tests pass, and then you check out the branch to find out. Poof makes the agent
 use the feature in a real browser first, on camera, and hand you a 15-second video instead of a promise.
 
 ## Quick start
 
-You need [Claude Code](https://code.claude.com), Node 20+, git, and a web app that runs locally.
+You need a coding agent, Node 20+, git, and a web app that runs locally.
 
-Inside Claude Code:
+### Claude Code
 
 ```
 /plugin marketplace add Phatt07/proof-of-functionality
@@ -33,13 +34,31 @@ If `/poof` does not show up right away, restart Claude Code. Then, on a branch w
 /poof
 ```
 
+### Codex, Cursor, Copilot, Gemini CLI, OpenCode and others
+
+These read skills from `.agents/skills` in your project, or `~/.agents/skills` for all of them. From your project's root:
+
+```bash
+git clone https://github.com/Phatt07/proof-of-functionality.git ../proof-of-functionality
+mkdir -p .agents/skills
+cp -R ../proof-of-functionality/skills/poof .agents/skills/
+```
+
+Then tell the agent: `Use the poof skill on this branch.` In Codex you can also type `$poof`.
+
+The skill and recorder are the same for every agent. So far the full loop has only been run with Claude models, so if
+you try another one, [tell us how it went](https://github.com/Phatt07/proof-of-functionality/issues). The agent should
+be able to view images. If it can't, it is told to say so and leave the watching to you.
+
+### Using it
+
 Add what to prove if you want to steer it: `/poof the coupon survives a page reload`. The first run downloads Playwright
 and Chromium into `~/.cache/poof`. Nothing is added to your project's dependencies.
 
-To make it a habit, put a line like this in your project's `CLAUDE.md`:
+To make it a habit, put a line like this in your project's `AGENTS.md` or `CLAUDE.md`:
 
 ```
-Before marking a PR that changes the UI as ready, run /poof and report the verdict.
+Before marking a PR that changes the UI as ready, use the poof skill and report the verdict.
 ```
 
 ### Try it on the sample app
@@ -53,7 +72,7 @@ npm run setup
 node examples/make-cart.mjs ../poof-cart
 ```
 
-Open Claude Code in `../poof-cart` and run `/poof`. Or run the recorder by hand, no agent involved:
+Open your agent in `../poof-cart` and have it use poof. Or run the recorder by hand, no agent involved:
 
 ```bash
 cd ../poof-cart
@@ -100,7 +119,7 @@ export default async ({ page, step, expect }) => {
 
 ## Putting the proof on a PR
 
-Nothing is uploaded unless you ask. `/poof --post`, or a yes when the agent offers, adds a comment with the video and
+Nothing is uploaded unless you ask. Saying "post it" (or `/poof --post`) adds a comment with the video and
 every take's result. Without `--yes`, the `post` command only shows a preview.
 
 > [!WARNING]
@@ -117,6 +136,7 @@ the repo. Otherwise, drag `take.webm` into the PR's comment box. GitHub's limit 
 - **It is not a test suite.** A video shows one path working once, on one machine. Keep your tests.
 - **The agent writes its own script.** The safeguards above make cheating visible, not impossible. Watch the video.
 - **You bring the test data.** For pages behind a login, the take script can load a Playwright `storageState`.
+- **Only the main tab is filmed.** A check can look at a pop-up or new tab, but the video will not show it.
 - **No narration.** Captions only.
 - The videos are WebM (VP9). Current Chrome, Edge and Firefox play it; other players may not.
 

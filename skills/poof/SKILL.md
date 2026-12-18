@@ -1,7 +1,6 @@
 ---
 name: poof
 description: Proof of functionality. Runs the feature in this branch or PR in a real browser, records a captioned demo video with Playwright, fixes what the take shows broken, and re-records until the claim holds or the takes run out. Use when the user says poof, asks for a demo video or visual proof of a change, or asks to prove a PR works.
-argument-hint: "[what to prove, or a PR number] [--post]"
 license: MIT
 compatibility: Needs Node 20+ and git. Posting to a PR needs GitHub CLI 2.99+. Web apps only.
 ---
@@ -11,9 +10,10 @@ compatibility: Needs Node 20+ and git. Posting to a PR needs GitHub CLI 2.99+. W
 Record the feature working. If the take shows it broken, fix the code and record again. Finish with a clean take or
 an honest "it never got clean".
 
-Request: $ARGUMENTS
+The user may say what to prove, name a PR number, or add `--post` (see step 7).
 
-The recorder is `node "${CLAUDE_SKILL_DIR}/scripts/poof.mjs"`, written `poof.mjs` below. Run it from the repo root.
+The recorder is `scripts/poof.mjs` in the folder that holds this file. Below, `poof.mjs` means
+`node "<that folder>/scripts/poof.mjs"` with the full path filled in. Run it from the root of the user's repo.
 
 ## 1. Write the claim
 
@@ -50,6 +50,7 @@ export default async ({ page, step, expect }) => {
 - Each step's name becomes a caption. Write it as the result a viewer should see. Aim for 2 to 6 steps.
 - Give each step an `expect` on what the user sees, with the exact value. Work the value out yourself; do not copy it
   from the app's output.
+- Native `confirm()` dialogs are dismissed unless the script says `page.once("dialog", (d) => d.accept())` first.
 - Use test data only. Everything on the page ends up in the video. Never point a take at production.
 
 ## 3. Record
@@ -68,7 +69,8 @@ if the app is already running, and make sure it is running this branch's code.
 
 ## 4. Look at the take
 
-Open **every** frame the recorder lists, whatever the verdict. They are cut from the finished video. Look for:
+Open **every** frame the recorder lists as an image, whatever the verdict. They are cut from the finished video. If you
+cannot view images, do not claim you looked: say so in the report and ask the user to watch the video. Look for:
 
 - the thing the caption says, actually visible: not blank, covered, cut off, or still loading
 - anything broken that no check covers: overlapping text, wrong totals elsewhere, an error banner
