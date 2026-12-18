@@ -1,0 +1,319 @@
+#!/usr/bin/env node
+// poof: record a feature working (or not) in a real browser, and say which.
+//
+//   poof.mjs setup                                   install Playwright + Chromium into ~/.cache/poof
+//   poof.mjs record <take.mjs> [--serve "cmd"]       record one take
+//   poof.mjs post <take.mjs> [--yes]                 preview (or, with --yes, upload) the proof as a PR comment
+//
+// Exit codes: 0 the claim held · 1 the claim failed on camera · 2 nothing was proven (setup, server or script
+// problem) · 3 out of takes.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+const PLAYWRIGHT = "1.66.1";
+const HOME = process.env.POOF_HOME ?? join(homedir(), ".cache", "poof");
+const PW_DIR = join(HOME, `playwright-${PLAYWRIGHT}`);
+const PW = join(PW_DIR, "node_modules", "playwright");
+const MB = 1024 * 1024;
+
+class Stop extends Error {
+  constructor(message, code = 2) { super(message); this.code = code; }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const plain = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, "").replaceAll(homedir(), "~");
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "step";
+const sha = (data) => createHash("sha256").update(data).digest("hex").slice(0, 12);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const run = (cmd, args) => {
+  const r = spawnSync(cmd, args, { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+};
+
+// The lines of a Playwright error that matter on screen: what was expected, what was there.
+function reason(error) {
+  const lines = plain(error?.message ?? error).split("\n").map((l) => l.trim()).filter(Boolean);
+  const cause = lines.slice(1).find((l) => l.startsWith("Error: "));
+  if (cause) return cause.slice(7);
+  const pair = ["Expected", "Received"].map((k) => lines.find((l) => l.startsWith(k))).filter(Boolean);
+  return pair.length ? pair.join("  ·  ").replace(/\s{3,}/g, "  ") : lines[0] ?? "unknown error";
+}
+
+function setup() {
+  mkdirSync(PW_DIR, { recursive: true });
+  writeFileSync(join(PW_DIR, "package.json"), '{"private":true}\n');
+  const opts = { cwd: PW_DIR, stdio: "inherit" };
+  execFileSync("npm", ["install", "--no-audit", "--no-fund", `playwright@${PLAYWRIGHT}`], { ...opts, shell: process.platform === "win32" });
+  execFileSync(process.execPath, [join(PW, "cli.js"), "install", "--only-shell", "chromium"], opts);
+  console.log(`\npoof is ready. Playwright ${PLAYWRIGHT} is in ${plain(PW_DIR)}; your project was not touched.`);
+}
+
+async function loadPlaywright() {
+  if (!existsSync(join(PW, "test.mjs"))) throw new Stop("Playwright is not installed yet. Run: poof.mjs setup");
+  return import(pathToFileURL(join(PW, "test.mjs")).href);
+}
+
+const responds = (url) => fetch(url, { signal: AbortSignal.timeout(2000), redirect: "manual" }).then(() => true, () => false);
+
+async function serve(cmd, url, logFile) {
+  // A server left over from another branch would be recorded as if it were this one.
+  if (await responds(url)) throw new Stop(`${url} is already answering. Stop that server, or drop --serve to record it on purpose.`);
+  const log = openSync(logFile, "w");
+  const win = process.platform === "win32";
+  const child = spawn(cmd, { shell: true, detached: !win, stdio: ["ignore", log, log] });
+  let exited = false;
+  child.on("exit", () => (exited = true));
+  const stop = () => {
+    if (win) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
+    else try { process.kill(-child.pid, "SIGTERM"); } catch { /* already gone */ }
+  };
+  for (const end = Date.now() + 60_000; Date.now() < end; await sleep(200)) {
+    if (await responds(url)) return stop;
+    if (exited) break;
+  }
+  stop();
+  throw new Stop(`"${cmd}" ${exited ? "exited" : "did not answer"} before ${url} was up. Its output:\n${plain(readFileSync(logFile, "utf8")).slice(-1500)}`);
+}
+
+// Everything about one named proof lives in .poof/<name>/take-N. The folder ignores itself, so git never sees it.
+function proofDir(takeFile) {
+  const root = resolve(".poof");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, ".gitignore"), "*\n");
+  return join(root, basename(takeFile).replace(/(\.take)?\.[^.]+$/, ""));
+}
+const readTakes = (dir) => !existsSync(dir) ? [] : readdirSync(dir)
+  .map((d) => /^take-(\d+)$/.exec(d)).filter(Boolean).map((m) => +m[1]).sort((a, b) => a - b)
+  .filter((n) => existsSync(join(dir, `take-${n}`, "result.json")))
+  .map((n) => JSON.parse(readFileSync(join(dir, `take-${n}`, "result.json"), "utf8")));
+
+const git = () => {
+  const commit = run("git", ["rev-parse", "HEAD"]);
+  return { commit, dirty: commit ? run("git", ["status", "--porcelain"]) !== "" : false };
+};
+
+// Counts checks, and keeps hold of any the script forgot to await so that a late failure is never lost.
+function watchExpect(expect) {
+  const seen = { checks: 0, pending: [] };
+  const wrap = (matchers) => new Proxy(matchers, {
+    get(target, key) {
+      const value = target[key];
+      if (typeof value !== "function") return value && typeof value === "object" ? wrap(value) : value;
+      return (...args) => {
+        seen.checks++;
+        const result = value.apply(target, args);
+        if (typeof result?.then === "function") { result.then(() => {}, () => {}); seen.pending.push(result); }
+        return result;
+      };
+    },
+  });
+  const watched = (...args) => wrap(expect(...args));
+  watched.poll = (...args) => wrap(expect.poll(...args));
+  return { expect: watched, seen };
+}
+
+const caption = (color, label, text) => `<div style="position:fixed;left:0;right:0;bottom:0;padding:14px 20px;background:#0b1020f2;color:#fff;
+  font:500 18px/1.4 system-ui,sans-serif;display:flex;gap:14px;align-items:center;border-top:4px solid ${color}">
+  <span style="background:${color};color:#fff;font-weight:700;border-radius:6px;padding:2px 10px;white-space:nowrap">${esc(label)}</span><span>${esc(text)}</span></div>`;
+const [BLUE, GREEN, RED] = ["#2563eb", "#15803d", "#b91c1c"];
+
+// Frames come out of the finished video, not the live page, so looking at them is looking at the proof itself.
+async function extractFrames(browser, video, marks, dir) {
+  mkdirSync(dir, { recursive: true });
+  const page = await browser.newPage();
+  await page.evaluate(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const v = (window.v = document.createElement("video"));
+    v.muted = true;
+    v.src = URL.createObjectURL(new Blob([bytes], { type: "video/webm" }));
+    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error("the video does not play")); });
+  }, readFileSync(video).toString("base64"));
+  const files = [];
+  for (const [i, { at, name }] of marks.entries()) {
+    const png = await page.evaluate(async (t) => {
+      const v = window.v;
+      await new Promise((res) => { v.onseeked = res; v.currentTime = Math.min(t, Math.max(0, v.duration - 0.05)); });
+      const c = Object.assign(document.createElement("canvas"), { width: v.videoWidth, height: v.videoHeight });
+      c.getContext("2d").drawImage(v, 0, 0);
+      return c.toDataURL("image/png").split(",")[1];
+    }, at);
+    const file = join(dir, `${String(i + 1).padStart(2, "0")}-${name}.png`);
+    writeFileSync(file, Buffer.from(png, "base64"));
+    files.push(relative(process.cwd(), file));
+  }
+  const seconds = await page.evaluate(() => window.v.duration);
+  await page.close();
+  return { files, seconds };
+}
+
+async function record(takeFile, opts) {
+  if (!takeFile || !existsSync(takeFile)) throw new Stop(`No take script at ${takeFile ?? "(missing argument)"}`);
+  const dir = proofDir(takeFile);
+  const earlier = readTakes(dir);
+  const number = (earlier.at(-1)?.take ?? 0) + 1;
+  const max = Number(opts.max);
+  if (number > max) throw new Stop(`${plural(max, "take")} used and still not settled. Stop here and report what is broken.\nTo start over on purpose, delete ${relative(process.cwd(), dir)}.`, 3);
+
+  const { chromium, devices, expect: rawExpect } = await loadPlaywright();
+  const script = await import(`${pathToFileURL(resolve(takeFile)).href}?take=${Date.now()}`);
+  const { claim, url, device, context: contextOptions = {}, default: flow } = script;
+  if (!claim || !url || typeof flow !== "function") throw new Stop("A take script needs: export const claim, export const url, export default async ({ page, step, expect }) => {}");
+  if (device && !devices[device]) throw new Stop(`Unknown device "${device}". Use a Playwright device name such as "iPhone 15".`);
+
+  const out = join(dir, `take-${number}`);
+  mkdirSync(out, { recursive: true });
+  const stopServer = opts.serve ? await serve(opts.serve, url, join(out, "server.log")) : null;
+  let browser;
+  try {
+    if (!stopServer && !(await responds(url))) throw new Stop(`Nothing is answering at ${url}. Start the app, or pass --serve "your dev command".`);
+    const code = git();
+    browser = await chromium.launch();
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...devices[device], ...contextOptions });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    const problems = [], warnings = [];
+    page.on("pageerror", (e) => problems.push(`Uncaught exception: ${reason(e)}`));
+    page.on("response", (r) => r.status() >= 500 && problems.push(`HTTP ${r.status()} from ${new URL(r.url()).pathname}`));
+    page.on("console", (m) => m.type() === "error" && warnings.push(plain(m.text())));
+
+    const { expect, seen } = watchExpect(rawExpect);
+    const steps = [], marks = [];
+    const video = join(out, "take.webm");
+    await page.goto(url);
+    await page.screencast.start({ path: video, size: page.viewportSize() });
+    const started = Date.now();
+    const hold = async (color, label, text, name, ms) => {
+      const overlay = await page.screencast.showOverlay(caption(color, label, text));
+      await sleep(ms);
+      if (name) marks.push({ at: (Date.now() - started - ms / 3) / 1000, name });
+      return overlay;
+    };
+    await page.screencast.showChapter(claim, { description: `Take ${number}${code.commit ? ` · ${code.commit.slice(0, 7)}${code.dirty ? " + uncommitted changes" : ""}` : ""}`, duration: 2200 });
+    await sleep(2300);
+    await page.screencast.showActions({ duration: 700, position: "top-right" });
+
+    const step = async (name, body) => {
+      const n = steps.length + 1, before = seen.checks;
+      const result = { name, ok: false, checks: 0 };
+      steps.push(result);
+      let bar = await hold(BLUE, `Step ${n}`, name, null, 700);
+      try {
+        await body();
+        await Promise.all(seen.pending.splice(0));
+        result.ok = true;
+      } catch (error) {
+        result.error = reason(error);
+        result.detail = plain(error?.message ?? error).slice(0, 2000);
+      }
+      result.checks = seen.checks - before;
+      await bar.dispose();
+      bar = result.ok
+        ? await hold(GREEN, result.checks ? "Passed" : "Done", name, `${slug(name)}-ok`, 1000)
+        : await hold(RED, "Failed", `${name}: ${result.error}`, `${slug(name)}-FAILED`, 2600);
+      await bar.dispose();
+      if (!result.ok) throw Object.assign(new Error(result.error), { inStep: true });
+    };
+
+    try {
+      await flow({ page, context, step, expect, pause: sleep });
+      await Promise.all(seen.pending.splice(0));
+    } catch (error) {
+      if (!error.inStep) problems.push(`Outside any step: ${reason(error)}`);
+    }
+    for (const s of steps) if (!s.ok) problems.unshift(`${s.name}: ${s.error}`);
+    if (!seen.checks) problems.push("No expect() ran. A take with no checks proves nothing.");
+    const verdict = problems.length ? "fail" : "pass";
+    const summary = verdict === "pass" ? `${plural(steps.length, "step")}, ${plural(seen.checks, "check")}` : problems[0];
+    await hold(verdict === "pass" ? GREEN : RED, verdict === "pass" ? "Claim held" : "Claim failed", summary, `verdict-${verdict}`, 1800);
+    await page.screencast.stop();
+    await context.close();
+
+    const { files: frames, seconds } = await extractFrames(browser, video, marks, join(out, "frames"));
+    const source = readFileSync(takeFile);
+    copyFileSync(takeFile, join(out, "script.mjs"));
+    const result = {
+      take: number, max, verdict, claim, url, device: device ?? null, commit: code.commit, dirty: code.dirty,
+      checks: seen.checks, steps, problems, warnings: [...new Set(warnings)].slice(0, 20),
+      script: sha(source), scriptChanged: earlier.length > 0 && earlier.at(-1).script !== sha(source),
+      video: relative(process.cwd(), video), videoHash: sha(readFileSync(video)), seconds: +seconds.toFixed(1), frames,
+      recordedAt: new Date().toISOString(),
+    };
+    writeFileSync(join(out, "result.json"), JSON.stringify(result, null, 2) + "\n");
+
+    console.log(`\n${verdict === "pass" ? "CLAIM HELD" : "CLAIM FAILED"}  take ${number} of ${max}  ·  ${claim}`);
+    for (const s of steps) console.log(`  ${s.ok ? "ok  " : "FAIL"} ${s.name}${s.ok ? (s.checks ? "" : "  (no checks in this step)") : `\n${s.detail.split("\nCall log:")[0].trim().replace(/^/gm, "       ")}`}`);
+    for (const p of problems) if (!steps.some((s) => p.startsWith(`${s.name}: `))) console.log(`  FAIL ${p}`);
+    for (const w of result.warnings) console.log(`  warn console error: ${w}`);
+    if (result.scriptChanged) console.log("  note the take script changed since the last take; the PR comment will say so");
+    console.log(`\nVideo   ${result.video} (${result.seconds}s)\nFrames  look at every one before trusting the verdict:`);
+    for (const f of frames) console.log(`  ${f}`);
+    return verdict === "pass" ? 0 : 1;
+  } finally {
+    await browser?.close();
+    stopServer?.();
+  }
+}
+
+function comment(takes) {
+  const last = takes.at(-1);
+  const held = last.verdict === "pass";
+  const changed = takes.filter((t) => t.scriptChanged).map((t) => t.take);
+  return [
+    `### ${held ? "✅" : "❌"} Proof of functionality: ${held ? "claim held" : "claim did NOT hold"}`,
+    `> ${last.claim}`,
+    "![](take.webm)",
+    "| Take | Commit | Result |\n| --- | --- | --- |\n" + takes.map((t) =>
+      `| ${t.take} | ${t.commit?.slice(0, 7)}${t.dirty ? " + uncommitted" : ""} | ${t.verdict === "pass" ? `held: ${plural(t.steps.length, "step")}, ${plural(t.checks, "check")}` : `failed: ${t.problems[0].replace(/[|\n]/g, " ")}`} |`).join("\n"),
+    changed.length ? `⚠️ The take script changed before take ${changed.join(", ")}. Check that the claim was not weakened.` : "",
+    last.warnings.length ? `Console errors during the take: ${last.warnings.length}.` : "",
+    `<sub>Recorded locally${last.device ? ` as ${last.device}` : ""} in Chromium with [poof](https://github.com/Phatt07/proof-of-functionality). It shows this flow worked once on one machine; it is not a test suite.</sub>`,
+  ].filter(Boolean).join("\n\n") + "\n";
+}
+
+function post(takeFile, { yes }) {
+  if (!takeFile) throw new Stop("Usage: poof.mjs post <take.mjs> [--yes]");
+  const dir = proofDir(takeFile), takes = readTakes(dir), last = takes.at(-1);
+  if (!last) throw new Stop("Nothing recorded yet.");
+  const out = join(dir, `take-${last.take}`), video = join(out, "take.webm");
+  if (sha(readFileSync(video)) !== last.videoHash) throw new Stop("take.webm is not the file that was recorded. Record again.");
+  if (!run("gh", ["pr", "comment", "--help"])?.includes("--attach")) throw new Stop("Attaching video needs GitHub CLI 2.99 or newer (gh --version). Or drag take.webm into the PR comment box in a browser.");
+  const pr = JSON.parse(run("gh", ["pr", "view", "--json", "number,url,headRefOid"]) ?? "null");
+  if (!pr) throw new Stop("No pull request found for this branch. Open one first.");
+  if (last.dirty) throw new Stop("The last take was recorded with uncommitted changes, so it does not prove what is in the PR. Commit, then record again.");
+  if (last.commit !== pr.headRefOid) throw new Stop(`The last take shows ${last.commit?.slice(0, 7)} but the PR is at ${pr.headRefOid.slice(0, 7)}. Push, or record again.`);
+  const size = statSync(video).size / MB;
+  if (size > 100) throw new Stop(`take.webm is ${size.toFixed(0)} MB; GitHub allows 100 MB at most. Record a shorter flow.`);
+  const body = join(out, "comment.md");
+  writeFileSync(body, comment(takes));
+  const visibility = (run("gh", ["repo", "view", "--json", "visibility", "-q", ".visibility"]) ?? "unknown").toLowerCase();
+  console.log(readFileSync(body, "utf8"));
+  console.log(`---\nPR          ${pr.url}\nVideo       ${last.video} (${size.toFixed(1)} MB)\nVisibility  ${visibility}${visibility === "public" ? ": ANYONE will be able to watch this" : ""}`);
+  if (size > 10) console.log("Warning     over 10 MB, which GitHub refuses on free plans");
+  if (!yes) {
+    console.log("\nNothing was uploaded. Look at every frame first: no tokens, no real names, emails or customer data.\nThen run the same command with --yes.");
+    return 0;
+  }
+  const r = spawnSync("gh", ["pr", "comment", String(pr.number), "--body-file", body, "--attach", video], { encoding: "utf8" });
+  if (r.status !== 0) throw new Stop(`GitHub did not take the comment:\n${r.stderr}`);
+  console.log(`\nPosted      ${r.stdout.trim()}`);
+  return 0;
+}
+
+try {
+  const { values, positionals: [command, file] } = parseArgs({
+    allowPositionals: true,
+    options: { serve: { type: "string" }, max: { type: "string", default: "5" }, yes: { type: "boolean", default: false } },
+  });
+  if (command === "setup") setup();
+  else if (command === "record") process.exitCode = await record(file, values);
+  else if (command === "post") process.exitCode = post(file, values);
+  else throw new Stop('Usage: poof.mjs setup | record <take.mjs> [--serve "cmd"] [--max 5] | post <take.mjs> [--yes]');
+} catch (error) {
+  console.error(error instanceof Stop ? `poof: ${error.message}` : error);
+  process.exitCode = error.code > 0 ? error.code : 2;
+}

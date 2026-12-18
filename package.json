@@ -1,0 +1,13 @@
+{
+  "name": "proof-of-functionality",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Record a feature working in a real browser, fix what the take shows broken, and re-record until it holds.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "setup": "node skills/poof/scripts/poof.mjs setup",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+  }
+}
