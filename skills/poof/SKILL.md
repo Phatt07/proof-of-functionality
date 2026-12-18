@@ -100,7 +100,7 @@ where the last video is. Do not call it done.
 
 Uploading is the user's decision. Without `--post` in the request or a clear yes, stop at step 6 and offer it.
 
-1. Push the branch if the user has approved pushing. The PR must be at the commit you recorded.
+1. Push the branch if the user has approved pushing. A PR must already exist, at the commit you recorded.
 2. Run `poof.mjs post .poof/<name>.mjs`. It previews the comment and says who could watch the video. It uploads nothing.
 3. If any frame shows a token, a real name, an email or customer data, do not upload. Record again with test data.
 4. Run it again with `--yes`.

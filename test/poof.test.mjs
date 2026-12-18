@@ -58,6 +58,11 @@ test("take 1 catches the bug, the fix lands, take 2 is clean", () => {
   for (const f of [two.video, ...two.frames]) assert.ok(statSync(join(repo, f)).size > 5000, `${f} looks empty`);
 });
 
+test("--help and a mistyped flag print the usage", () => {
+  assert.deepEqual([poof("--help").code, poof("record", "--sevre", "x").code], [0, 2]);
+  assert.match(poof("record", "--sevre", "x").out, /Unknown option '--sevre'[^]*Usage:/);
+});
+
 test("a take with no checks fails", () => {
   script("nochecks", `await step("Look", async () => { await page.getByRole("heading").click(); });`);
   const r = record("nochecks");

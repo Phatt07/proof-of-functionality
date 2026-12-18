@@ -327,16 +327,19 @@ function post(takeFile, { yes }) {
   return 0;
 }
 
+const USAGE = 'Usage: poof.mjs setup | record <take.mjs> [--serve "cmd"] [--max 5] | post <take.mjs> [--yes]';
 try {
   const { values, positionals: [command, file] } = parseArgs({
     allowPositionals: true,
-    options: { serve: { type: "string" }, max: { type: "string", default: "5" }, yes: { type: "boolean", default: false } },
+    options: { serve: { type: "string" }, max: { type: "string", default: "5" }, yes: { type: "boolean", default: false }, help: { type: "boolean", short: "h" } },
   });
-  if (command === "setup") setup();
+  if (values.help) console.log(USAGE);
+  else if (command === "setup") setup();
   else if (command === "record") process.exitCode = await record(file, values);
   else if (command === "post") process.exitCode = post(file, values);
-  else throw new Stop('Usage: poof.mjs setup | record <take.mjs> [--serve "cmd"] [--max 5] | post <take.mjs> [--yes]');
+  else throw new Stop(USAGE);
 } catch (error) {
-  console.error(error instanceof Stop ? `poof: ${error.message}` : error);
+  const badFlag = String(error.code).startsWith("ERR_PARSE_ARGS");
+  console.error(error instanceof Stop ? `poof: ${error.message}` : badFlag ? `poof: ${error.message}\n${USAGE}` : error);
   process.exitCode = error.code > 0 ? error.code : 2;
 }
