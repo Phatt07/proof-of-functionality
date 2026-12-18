@@ -4,9 +4,9 @@
 and records again until it is clean. Works with Claude Code, and with other agents that read
 [Agent Skills](https://agentskills.io), such as Codex, Cursor, Copilot and Gemini CLI.
 
-[![The opening of the Poof keynote: "It works." Says who? Show me. Proof of Functionality. poof.](docs/keynote.webp)](docs/keynote.mp4)
+[![The opening of the Poof keynote: "It works." Says who? Show me. Proof of Functionality. poof.](docs/keynote.webp)](docs/keynote.mp4?raw=true)
 
-**[Watch the 55-second keynote](docs/keynote.mp4)**, with sound. *The bug and both takes in it are real recordings of a
+**[Download the 55-second keynote](docs/keynote.mp4?raw=true)**, with sound (9 MB). *The bug and both takes in it are real recordings of a
 small demo app with a made-up family. The pull request comment is a recreation.*
 
 ## Why
@@ -15,7 +15,7 @@ small demo app with a made-up family. The pull request comment is a recreation.*
 
 *A real run, sped up 1.5×. Take 1 fails: the coupon disappears when a second bag is added. Take 2, after the fix, holds.
 [See the pull request](https://github.com/Phatt07/proof-of-functionality/pull/1) or
-[the final video](docs/demo.webm).*
+[the final video](docs/demo.webm?raw=true).*
 
 All five unit tests passed before the first take. The discount math was right. The screen was wrong.
 
