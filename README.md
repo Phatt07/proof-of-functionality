@@ -1,0 +1,138 @@
+# Proof of Functionality
+
+**PoF, pronounced "poof".** A Claude Code skill that records your PR working, fixes what the video shows broken, and
+records again until it is clean.
+
+![Two takes of a cart. In the first the coupon is lost when the quantity changes, and the take fails. In the second it holds.](docs/demo.gif)
+
+*A real run, sped up 1.5×. Take 1 fails: the coupon disappears when a second bag is added. Take 2, after the fix, holds.
+[See the pull request](https://github.com/Phatt07/proof-of-functionality/pull/1) or
+[the final video](docs/demo.webm).*
+
+## Why
+
+In that demo, all five unit tests passed before the first take. The discount math was right. The screen was wrong.
+
+Coding agents say "done" when the tests pass, and then you check out the branch to find out. `/poof` makes the agent
+use the feature in a real browser first, on camera, and hand you a 15-second video instead of a promise.
+
+## Quick start
+
+You need [Claude Code](https://code.claude.com), Node 20+, git, and a web app that runs locally.
+
+Inside Claude Code:
+
+```
+/plugin marketplace add Phatt07/proof-of-functionality
+/plugin install poof@proof-of-functionality
+```
+
+If `/poof` does not show up right away, restart Claude Code. Then, on a branch with a feature in it:
+
+```
+/poof
+```
+
+Add what to prove if you want to steer it: `/poof the coupon survives a page reload`. The first run downloads Playwright
+and Chromium into `~/.cache/poof`. Nothing is added to your project's dependencies.
+
+To make it a habit, put a line like this in your project's `CLAUDE.md`:
+
+```
+Before marking a PR that changes the UI as ready, run /poof and report the verdict.
+```
+
+### Try it on the sample app
+
+The repo has a tiny cart with a bug planted in its newest feature.
+
+```bash
+git clone https://github.com/Phatt07/proof-of-functionality.git
+cd proof-of-functionality
+npm run setup
+node examples/make-cart.mjs ../poof-cart
+```
+
+Open Claude Code in `../poof-cart` and run `/poof`. Or run the recorder by hand, no agent involved:
+
+```bash
+cd ../poof-cart
+node ../proof-of-functionality/skills/poof/scripts/poof.mjs record ../proof-of-functionality/examples/cart/coupon.take.mjs --serve "npm run dev"
+```
+
+It prints `CLAIM FAILED`, and the video is in `.poof/coupon/take-1/`.
+
+## How the loop works
+
+1. **Claim.** The agent reads the diff and writes one sentence a user could check.
+2. **Record.** It writes a short Playwright script and records it. Each step is captioned, with the check's result.
+3. **Look.** It opens frames cut from the finished video, so a passing check on a broken-looking page gets caught.
+4. **Fix.** If the app is wrong, it fixes the app and records again.
+5. **Stop.** It ends on a clean take, or after 5 takes with a report of what is still broken.
+
+The recorder, not the agent, decides pass or fail. Some things it will not let slide:
+
+- A take with no checks fails. So does a check the script forgot to wait for.
+- An uncaught exception or a 5xx response fails the take, even when every check held.
+- It refuses to start if something is already answering on the app's address, so it cannot film another branch.
+- It records which commit was filmed, and will not post a take that does not match the PR.
+- If the script changed between takes, the PR comment says so. That is how a weakened check would show up.
+
+## A take script
+
+The agent writes these, but they are easy to write yourself:
+
+```js
+export const claim = "SAVE10 takes 10% off the cart";
+export const url = "http://localhost:3000/cart";
+// export const device = "iPhone 15";
+
+export default async ({ page, step, expect }) => {
+  await step("SAVE10 brings $12.00 to $10.80", async () => {
+    await page.getByLabel("Coupon").fill("SAVE10");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.getByLabel("Total")).toHaveText("$10.80");
+  });
+};
+```
+
+`page` and `expect` are plain [Playwright](https://playwright.dev/docs/writing-tests).
+
+## Putting the proof on a PR
+
+Nothing is uploaded unless you ask. `/poof --post`, or a yes when the agent offers, adds a comment with the video and
+every take's result. Without `--yes`, the `post` command only shows a preview.
+
+> [!WARNING]
+> A video shows everything on the page. Record with test data, and look at the frames for tokens, names, emails and
+> customer data before uploading. On a public repo anyone can watch it.
+
+Posting uses `gh pr comment --attach`, so it needs [GitHub CLI](https://cli.github.com) 2.99 or newer and push access to
+the repo. Otherwise, drag `take.webm` into the PR's comment box. GitHub's limit is 10 MB per video on free plans and
+100 MB on paid ones; the demo above is 0.6 MB.
+
+## Limits
+
+- **Web apps only**, recorded in Chromium. No native apps, command-line tools or APIs.
+- **It is not a test suite.** A video shows one path working once, on one machine. Keep your tests.
+- **The agent writes its own script.** The safeguards above make cheating visible, not impossible. Watch the video.
+- **You bring the test data.** For pages behind a login, the take script can load a Playwright `storageState`.
+- **No narration.** Captions only.
+- The videos are WebM (VP8). Current Chrome, Edge and Firefox play it; other players may not.
+
+## Similar projects
+
+This is a busy idea, and these may suit you better:
+
+- [ProofShot](https://github.com/AmElmo/proofshot) works with any coding agent and bundles video, logs and a viewer.
+- [proof-skill](https://github.com/AntonioSanFer/proof-skill) also makes polished demo videos with zoom and framing.
+- [pr-proof](https://github.com/grixu/cc-toolkit) covers narrated video, screenshots, terminal and API transcripts.
+
+Poof is narrower. It is built around the fix-and-record-again loop, a verdict the agent does not get to write, and
+needing nothing beyond Node (no ffmpeg).
+
+Claude Code's built-in `/verify` also runs your app to check a change. Use that when you want the check and not a video.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). MIT licensed.
