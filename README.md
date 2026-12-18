@@ -118,7 +118,7 @@ the repo. Otherwise, drag `take.webm` into the PR's comment box. GitHub's limit 
 - **The agent writes its own script.** The safeguards above make cheating visible, not impossible. Watch the video.
 - **You bring the test data.** For pages behind a login, the take script can load a Playwright `storageState`.
 - **No narration.** Captions only.
-- The videos are WebM (VP8). Current Chrome, Edge and Firefox play it; other players may not.
+- The videos are WebM (VP9). Current Chrome, Edge and Firefox play it; other players may not.
 
 ## Similar projects
 
