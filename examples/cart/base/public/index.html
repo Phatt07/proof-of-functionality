@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Corner Shop</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Your cart</h1>
+      <div class="row">
+        <span>Coffee beans, $12.00</span>
+        <span class="qty">
+          <button id="less" aria-label="Remove one">−</button>
+          <span id="qty" aria-label="Quantity">1</span>
+          <button id="more" aria-label="Add one">+</button>
+        </span>
+      </div>
+      <div class="row total"><span>Total</span><span id="total" aria-label="Total">$12.00</span></div>
+    </main>
+  </body>
+</html>

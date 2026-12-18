@@ -1,0 +1,10 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 18px/1.5 system-ui, sans-serif; background: #f5f1ea; color: #22201c; }
+main { width: min(560px, 92vw); margin: 48px auto; background: #fff; border-radius: 16px; padding: 28px 32px; box-shadow: 0 8px 30px #0000001a; }
+h1 { margin: 0 0 12px; font-size: 28px; }
+.row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid #ece6db; }
+.qty { display: flex; align-items: center; gap: 12px; }
+button { font: inherit; border: 0; border-radius: 8px; padding: 6px 14px; background: #22201c; color: #fff; cursor: pointer; }
+input { font: inherit; padding: 6px 12px; border: 1px solid #b9b0a0; border-radius: 8px; width: 180px; }
+.total { font-size: 24px; font-weight: 700; }
+#message { color: #15803d; min-height: 1.5em; margin: 0; }
