@@ -8,6 +8,6 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "setup": "node skills/poof/scripts/poof.mjs setup",
-    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+    "test": "node --test test/poof.test.mjs"
   }
 }
