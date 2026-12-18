@@ -4,15 +4,20 @@
 and records again until it is clean. Works with Claude Code, and with other agents that read
 [Agent Skills](https://agentskills.io), such as Codex, Cursor, Copilot and Gemini CLI.
 
+[![The opening of the Poof keynote: "It works." Says who? Show me. Proof of Functionality. poof.](docs/keynote.webp)](docs/keynote.mp4)
+
+**[Watch the 55-second keynote](docs/keynote.mp4)**, with sound. *The bug and both takes in it are real recordings of a
+small demo app with a made-up family. The pull request comment is a recreation.*
+
+## Why
+
 ![Two takes of a cart. In the first the coupon is lost when the quantity changes, and the take fails. In the second it holds.](docs/demo.gif)
 
 *A real run, sped up 1.5×. Take 1 fails: the coupon disappears when a second bag is added. Take 2, after the fix, holds.
 [See the pull request](https://github.com/Phatt07/proof-of-functionality/pull/1) or
 [the final video](docs/demo.webm).*
 
-## Why
-
-In that demo, all five unit tests passed before the first take. The discount math was right. The screen was wrong.
+All five unit tests passed before the first take. The discount math was right. The screen was wrong.
 
 Coding agents say "done" when the tests pass, and then you check out the branch to find out. Poof makes the agent
 use the feature in a real browser first, on camera, and hand you a 15-second video instead of a promise.
