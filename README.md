@@ -136,7 +136,7 @@ every take's result. Without `--yes`, the `post` command only shows a preview.
 
 Posting uses `gh pr comment --attach`, so it needs [GitHub CLI](https://cli.github.com) 2.99 or newer and push access to
 the repo. Otherwise, drag `take.webm` into the PR's comment box. GitHub's limit is 10 MB per video on free plans and
-100 MB on paid ones; the demo above is 0.6 MB.
+100 MB on paid ones; the 12-second cart take above is 0.4 MB.
 
 ## Limits
 
