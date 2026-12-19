@@ -39,6 +39,10 @@ function reason(error) {
   const lines = plain(error?.message ?? error).split("\n").map((l) => l.trim()).filter(Boolean);
   const cause = lines.slice(1).find((l) => l.startsWith("Error: "));
   if (cause) return cause.slice(7);
+  const { expected, actual } = error?.matcherResult ?? {};
+  if (Array.isArray(expected) && Array.isArray(actual)) {
+    return `Expected: ${expected.join(", ") || "nothing"}  ·  Received: ${actual.join(", ") || "nothing"}`;
+  }
   const pair = ["Expected", "Received"].map((k) => lines.find((l) => l.startsWith(k))).filter(Boolean);
   return pair.length ? pair.join("  ·  ").replace(/\s{3,}/g, "  ") : lines[0] ?? "unknown error";
 }

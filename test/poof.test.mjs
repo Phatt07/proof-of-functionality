@@ -169,3 +169,12 @@ esac
   assert.equal(poof("post", ".poof/coupon.mjs", "--yes").code, 0);
   assert.match(readFileSync(log, "utf8"), /^pr comment 7 --body-file .*comment\.md --attach .*take\.webm$/m);
 });
+
+test("a failed list check says what was expected and what was there", () => {
+  script("list", `  await step("the buttons", async () => {
+    await page.setContent("<b>Soup</b><b>Bread</b>");
+    await expect(page.locator("b")).toHaveText(["Sale"], { timeout: 500 });
+  });`);
+  assert.equal(record("list").code, 1);
+  assert.equal(result("list", 1).steps[0].error, "Expected: Sale  ·  Received: Soup, Bread");
+});
