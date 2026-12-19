@@ -22,6 +22,19 @@ All five unit tests passed before the first take. The discount math was right. T
 Coding agents say "done" when the tests pass, and then you check out the branch to find out. Poof makes the agent
 use the feature in a real browser first, on camera, and hand you a 15-second video instead of a promise.
 
+## On three more apps
+
+The final takes from three everyday apps, sped up 1.5×. The apps are real; the names, addresses and jobs in them are made up.
+
+**A crew schedule.** The claim: when one crew runs two days late, every crew after it moves two days, and nobody before
+it does.
+
+![A drywall crew reports two days late. The five jobs after it move, and the finish date goes from January 15 to January 19.](docs/crew-schedule.webp)
+
+| A wall typed 6 inches short is caught | A double portion doubles the grocery list |
+| :---: | :---: |
+| <img src="docs/basement-measure.webp" width="300" alt="Six basement walls are measured on a phone. The last is 6 inches short, the app says so, and fixing it clears the warning."> | <img src="docs/meal-planner.webp" width="300" alt="A taco dinner is set to a double portion. Its calories double, and the grocery list asks for 240 grams of beef."> |
+
 ## Quick start
 
 You need a coding agent, Node 20+, git, and a web app that runs locally.
