@@ -17,6 +17,12 @@ To try your changes in Claude Code, start it with `claude --plugin-dir /path/to/
 - `skills/poof/scripts/poof.mjs`: the recorder, one file
 - `examples/cart/`: the sample app. `base` is the working cart, `feature` adds the planted bug, `fixed` is the answer
 
+## How changes get in
+
+Every change comes in as a pull request and needs the maintainer's review, because `main` is what people install. CI
+must pass on Linux, macOS and Windows first. A first-time contributor's CI runs only after the maintainer approves it.
+Found a security problem? See [SECURITY.md](SECURITY.md), not the issue tracker.
+
 ## Ground rules
 
 - No new dependencies without a strong reason. Playwright is the only one.
