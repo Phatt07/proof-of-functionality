@@ -31,4 +31,4 @@ Found a security problem? See [SECURITY.md](SECURITY.md), not the issue tracker.
 - `SKILL.md` stays agent-neutral: only fields from the [Agent Skills spec](https://agentskills.io/specification), and no
   variables that only one agent fills in.
 - If you change the recorder's behavior, add a test that fails without your change.
-- PRs that change what the video looks like should include a take. Use `/poof`.
+- PRs that change what the video looks like should include a take. Use `/poof:poof`.

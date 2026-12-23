@@ -4,6 +4,8 @@
 and records again until it is clean. Works with Claude Code, and with other agents that read
 [Agent Skills](https://agentskills.io), such as Codex, Cursor, Copilot and Gemini CLI.
 
+**[Install it](#quick-start)** · [Try it on a sample app](#try-it-on-the-sample-app) · [How it works](#how-the-loop-works)
+
 [![The opening of the Poof keynote: "It works." Says who? Show me. Proof of Functionality. poof.](docs/keynote.webp)](docs/keynote.mp4?raw=true)
 
 **[Download the 55-second keynote](docs/keynote.mp4?raw=true)**, with sound (9 MB). *The bug and both takes in it are real recordings of a
@@ -46,11 +48,14 @@ You need a coding agent, Node 20+, git, and a web app that runs locally.
 /plugin install poof@proof-of-functionality
 ```
 
-If `/poof` does not show up right away, restart Claude Code. Then, on a branch with a feature in it:
+If a session was already open, run `/reload-plugins` or start a new one. Then, on a branch with a feature in it:
 
 ```
-/poof
+/poof:poof
 ```
+
+Claude Code puts the plugin's name in front of the skill's, which is why it says poof twice. You can also just ask:
+`use poof to prove this works`.
 
 ### Codex, Cursor, Copilot, Gemini CLI, OpenCode and others
 
@@ -73,7 +78,7 @@ be able to view images. If it can't, it is told to say so and leave the watching
 
 ### Using it
 
-Add what to prove if you want to steer it: `/poof the coupon survives a page reload`. The first run downloads Playwright
+Add what to prove if you want to steer it: `/poof:poof the coupon survives a page reload`. The first run downloads Playwright
 and Chromium into `~/.cache/poof`. Nothing is added to your project's dependencies.
 
 To make it a habit, put a line like this in your project's `AGENTS.md` or `CLAUDE.md`:
@@ -140,7 +145,7 @@ export default async ({ page, step, expect }) => {
 
 ## Putting the proof on a PR
 
-Nothing is uploaded unless you ask. Saying "post it" (or `/poof --post`) adds a comment with the video and
+Nothing is uploaded unless you ask. Saying "post it" (or `/poof:poof --post`) adds a comment with the video and
 every take's result. Without `--yes`, the `post` command only shows a preview.
 
 > [!WARNING]
