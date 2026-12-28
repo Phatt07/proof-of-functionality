@@ -10,7 +10,7 @@ compatibility: Needs Node 20+ and git. Posting to a PR needs GitHub CLI 2.99+. W
 Record the feature working. If the take shows it broken, fix the code and record again. Finish with a clean take or
 an honest "it never got clean".
 
-The user may say what to prove, name a PR number, or add `--post` (see step 7).
+The user may say what to prove, name a PR number, or add `--post` (see step 8).
 
 The recorder is `scripts/poof.mjs` in the folder that holds this file. Below, `poof.mjs` means
 `node "<that folder>/scripts/poof.mjs"` with the full path filled in. Run it from the root of the user's repo.
@@ -62,10 +62,10 @@ if the app is already running, and make sure it is running this branch's code.
 
 | Exit | Meaning | Do |
 | --- | --- | --- |
-| 0 | Every check held | Step 4 |
+| 0 | Every check held | Step 4, then step 6 |
 | 1 | A step or check failed on camera | Step 4, then step 5. A wrong locator counts too, so read the markup before guessing one |
 | 2 | Nothing was proven: no server, bad script, not set up | Fix that and run again. It does not use up a take |
-| 3 | Out of takes (5 by default) | Step 6. Do not raise the limit or delete takes without asking |
+| 3 | Out of takes (5 by default) | Step 7. Do not raise the limit or delete takes without asking |
 
 ## 4. Look at the take
 
@@ -90,15 +90,29 @@ Decide from the frame and the error which of the two is wrong.
 Never loosen an expected value, drop a step or narrow the claim to get a pass. If the claim itself was wrong, tell the
 user and say why. The recorder notes when the script changed between takes, and the PR comment shows it.
 
-## 6. Report
+## 6. Replay the kept checks
+
+If the project has a `poof/` folder, it holds checks that held on earlier work. Before you report, run
+`poof.mjs replay --serve "<dev command>"`. It films each one again and uses up no takes. Look at the frames of any that broke.
+
+| Exit | Meaning | Do |
+| --- | --- | --- |
+| 0 | Every kept check still holds | Step 7 |
+| 1 | This branch broke something that used to work | Fix the app, commit, then record your claim and replay again |
+| 2 | A check could not run | Fix the cause. Until it runs, report it as not checked |
+
+Never edit, delete or skip a kept check to get a pass. If this change is **meant** to alter what a kept check proves,
+stop and ask the user before touching it.
+
+## 7. Report
 
 Lead with the verdict. Then: the claim, the path of the final video, what each failed take showed and what you changed,
-and what the video does not cover. If it never got clean, say "the claim did not hold", what is still broken, and
+and what the video does not cover, and what the replay showed. If it never got clean, say "the claim did not hold", what is still broken, and
 where the last video is. Do not call it done.
 
-## 7. Post to the PR, only if asked
+## 8. Post to the PR, only if asked
 
-Uploading is the user's decision. Without `--post` in the request or a clear yes, stop at step 6 and offer it.
+Uploading is the user's decision. Without `--post` in the request or a clear yes, stop at step 7 and offer it.
 
 1. Push the branch if the user has approved pushing. A PR must already exist, at the commit you recorded.
 2. Run `poof.mjs post .poof/<name>.mjs`. It previews the comment and says who could watch the video. It uploads nothing.
@@ -107,3 +121,13 @@ Uploading is the user's decision. Without `--post` in the request or a clear yes
 
 Posting needs push access to the repo. Without it, or with an older `gh`, tell the user to drag `take.webm` into the
 PR comment box in a browser.
+
+## 9. Keep the check
+
+`poof.mjs keep .poof/<name>.mjs` saves the script that held as `poof/<name>.mjs`, so step 6 can hold later work to it.
+Do this for a clean take if the project already has a `poof/` folder. If it does not, offer it once; it adds a file to
+their repo.
+
+- Read the script first. It will be committed, so it must hold no passwords, tokens or real people's data.
+- Commit it with the feature, if the user lets you commit.
+- If the take is going on the PR, post first. Keeping adds a commit, and a take can only be posted for the commit it shows.
