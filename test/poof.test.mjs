@@ -94,6 +94,52 @@ test("it says when the script changed between takes, and stops at the limit", ()
   assert.equal(third.code, 3, third.out);
 });
 
+test("only a check that held can be kept, and it keeps what was filmed", () => {
+  assert.match(poof("replay").out, /No kept checks/);
+  assert.equal(poof("replay").code, 2);
+  assert.match(poof("keep", ".poof/forgot.mjs").out, /failed\. Only a check that held/);
+  assert.match(poof("keep", ".poof/never.mjs").out, /Nothing recorded yet/);
+
+  const filmed = readFileSync(join(repo, ".poof", "nochecks.mjs"), "utf8");
+  script("nochecks", `await step("Total", async () => { expect(1).toBe(1); });`); // weaker, and never filmed
+  const kept = poof("keep", ".poof/nochecks.mjs");
+  assert.equal(kept.code, 0, kept.out);
+  assert.equal(readFileSync(join(repo, "poof", "nochecks.mjs"), "utf8"), filmed);
+
+  writeFileSync(join(repo, "poof", "nochecks.mjs"), "// something else\n");
+  assert.match(poof("keep", ".poof/nochecks.mjs").out, /replaced an older check/);
+  assert.equal(poof("keep", ".poof/coupon.mjs").code, 0);
+});
+
+test("replay catches a later change that breaks a kept check, and uses up no takes", () => {
+  const app = join(repo, "public", "app.js"), good = readFileSync(app);
+  const replay = (...args) => poof("replay", ...args, "--serve", "npm run dev");
+  const both = replay();
+  assert.equal(both.code, 0, both.out);
+  assert.match(both.out, /ALL HELD {2}2 kept checks/);
+
+  cpSync(join(ROOT, "examples", "cart", "feature", "public", "app.js"), app);
+  try {
+    const broke = replay();
+    assert.equal(broke.code, 1, broke.out);
+    assert.match(broke.out, /REPLAY FAILED {2}1 broke, of 2 kept checks/);
+    assert.match(broke.out, /BROKE coupon .*\n.*\$21\.60.*\$24\.00/);
+    assert.match(broke.out, /held {2}nochecks/);
+    assert.ok(statSync(join(repo, ".poof", "_replay", "coupon", "take.webm")).size > 5000);
+    assert.equal(replay("nochecks").code, 0, "a named check runs on its own");
+  } finally { writeFileSync(app, good); }
+  assert.ok(!existsSync(join(repo, ".poof", "coupon", "take-3")), "a replay is not a take");
+});
+
+test("a kept check that cannot run is never counted as held, and does not hide the others", () => {
+  writeFileSync(join(repo, "poof", "broken.mjs"), "export const claim = 'no url or steps';\n");
+  const r = poof("replay", "broken", "nochecks", "--serve", "npm run dev");
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /1 could not run, of 2 kept checks/);
+  assert.match(r.out, /held {2}nochecks/);
+  assert.match(poof("replay", "nope").out, /No kept check named nope/);
+});
+
 test("it refuses to record a server it did not start", async () => {
   const child = spawn(process.execPath, ["server.mjs"], { cwd: repo, env, stdio: ["ignore", "pipe", "ignore"] });
   try {

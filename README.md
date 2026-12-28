@@ -114,6 +114,7 @@ It prints `CLAIM FAILED`, and the video is in `.poof/coupon/take-1/`.
 3. **Look.** It opens frames cut from the finished video, so a passing check on a broken-looking page gets caught.
 4. **Fix.** If the app is wrong, it fixes the app and records again.
 5. **Stop.** It ends on a clean take, or after 5 takes with a report of what is still broken.
+6. **Replay.** If you kept checks from earlier work, it films those again too, in case this change broke one.
 
 The recorder, not the agent, decides pass or fail. Some things it will not let slide:
 
@@ -122,6 +123,21 @@ The recorder, not the agent, decides pass or fail. Some things it will not let s
 - It refuses to start if something is already answering on the app's address, so it cannot film another branch.
 - It records which commit was filmed, and will not post a take that does not match the PR.
 - If the script changed between takes, the PR comment says so. That is how a weakened check would show up.
+
+## Keeping what you proved
+
+A clean take proves the feature works today. Keep its script, and the next change has to prove it still does:
+
+```bash
+poof.mjs keep .poof/coupon.mjs              # saves it as poof/coupon.mjs; commit it with the code
+poof.mjs replay --serve "npm run dev"       # films every kept check again
+```
+
+Your agent runs these for you (`poof.mjs` is the recorder in the skill's `scripts` folder). A replay lists what held and
+what broke, with a video of each. It never edits a kept check. Changing one shows up in your diff like any other code.
+
+Kept scripts are committed, so read them for passwords, tokens and real data first. Replays run one after another at
+video speed, about 10 to 20 seconds each, so keep the few that matter most.
 
 ## A take script
 
@@ -159,7 +175,8 @@ the repo. Otherwise, drag `take.webm` into the PR's comment box. GitHub's limit 
 ## Limits
 
 - **Web apps only**, recorded in Chromium. No native apps, command-line tools or APIs.
-- **It is not a test suite.** A video shows one path working once, on one machine. Keep your tests.
+- **It is not a test suite.** A video shows one path working once, on one machine, and kept checks run only when you or
+  your agent replay them. Keep your tests.
 - **The agent writes its own script.** The safeguards above make cheating visible, not impossible. Watch the video.
 - **You bring the test data.** For pages behind a login, the take script can load a Playwright `storageState`.
 - **Only the main tab is filmed.** A check can look at a pop-up or new tab, but the video will not show it.

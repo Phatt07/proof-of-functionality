@@ -3,13 +3,15 @@
 //
 //   poof.mjs setup                                   install Playwright + Chromium into ~/.cache/poof
 //   poof.mjs record <take.mjs> [--serve "cmd"]       record one take
+//   poof.mjs keep <take.mjs>                         save the check that just held in poof/, to commit with the code
+//   poof.mjs replay [name...] [--serve "cmd"]        film the kept checks again, to see if a later change broke one
 //   poof.mjs post <take.mjs> [--yes]                 preview (or, with --yes, upload) the proof as a PR comment
 //
-// Exit codes: 0 the claim held · 1 the claim failed on camera · 2 nothing was proven (setup, server or script
+// Exit codes: 0 the claim held (for replay, every one) · 1 a claim failed on camera · 2 nothing was proven (setup, server or script
 // problem) · 3 out of takes.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -84,12 +86,15 @@ async function serve(cmd, url, logFile) {
 }
 
 // Everything about one named proof lives in .poof/<name>/take-N. The folder ignores itself, so git never sees it.
+const nameOf = (takeFile) => basename(takeFile).replace(/(\.take)?\.[^.]+$/, "");
 function proofDir(takeFile) {
   const root = resolve(".poof");
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, ".gitignore"), "*\n");
-  return join(root, basename(takeFile).replace(/(\.take)?\.[^.]+$/, ""));
+  return join(root, nameOf(takeFile));
 }
+// Checks that held once and are committed with the code, so a later change can be held to them.
+const KEPT = "poof";
 const readTakes = (dir) => !existsSync(dir) ? [] : readdirSync(dir)
   .map((d) => /^take-(\d+)$/.exec(d)).filter(Boolean).map((m) => +m[1]).sort((a, b) => a - b)
   .filter((n) => existsSync(join(dir, `take-${n}`, "result.json")))
@@ -175,6 +180,13 @@ async function extractFrames(browser, video, marks, dir) {
   return { files, seconds };
 }
 
+async function loadTake(takeFile, { devices }) {
+  const { claim, url, device, context = {}, default: flow } = await import(`${pathToFileURL(resolve(takeFile)).href}?take=${Date.now()}`);
+  if (!claim || !url || typeof flow !== "function") throw new Stop("A take script needs: export const claim, export const url, export default async ({ page, step, expect }) => {}");
+  if (device && !devices[device]) throw new Stop(`Unknown device "${device}". Use a Playwright device name such as "iPhone 15".`);
+  return { claim, url, device, context, flow };
+}
+
 async function record(takeFile, opts) {
   if (!takeFile || !existsSync(takeFile)) throw new Stop(`No take script at ${takeFile ?? "(missing argument)"}`);
   const dir = proofDir(takeFile);
@@ -183,20 +195,27 @@ async function record(takeFile, opts) {
   const max = Number(opts.max);
   if (number > max) throw new Stop(`${plural(max, "take")} used and still not settled. Stop here and report what is broken.\nTo start over on purpose, delete ${relative(process.cwd(), dir)}.`, 3);
 
-  const { chromium, devices, expect: rawExpect } = await loadPlaywright();
-  const script = await import(`${pathToFileURL(resolve(takeFile)).href}?take=${Date.now()}`);
-  const { claim, url, device, context: contextOptions = {}, default: flow } = script;
-  if (!claim || !url || typeof flow !== "function") throw new Stop("A take script needs: export const claim, export const url, export default async ({ page, step, expect }) => {}");
-  if (device && !devices[device]) throw new Stop(`Unknown device "${device}". Use a Playwright device name such as "iPhone 15".`);
-
+  const playwright = await loadPlaywright();
+  const script = await loadTake(takeFile, playwright);
   const out = join(dir, `take-${number}`);
   mkdirSync(out, { recursive: true });
-  const stopServer = opts.serve ? await serve(opts.serve, url, join(out, "server.log")) : null;
-  let browser;
+  const stopServer = opts.serve ? await serve(opts.serve, script.url, join(out, "server.log")) : null;
   try {
-    if (!stopServer && !(await responds(url))) throw new Stop(`Nothing is answering at ${url}. Start the app, or pass --serve "your dev command".`);
-    const code = git();
-    browser = await chromium.launch();
+    const result = await film(playwright, takeFile, script, out, `Take ${number}`, (source) => ({
+      take: number, max, scriptChanged: earlier.length > 0 && earlier.at(-1).script !== source,
+    }));
+    report(result, `take ${number} of ${max}`);
+    return result.verdict === "pass" ? 0 : 1;
+  } finally { stopServer?.(); }
+}
+
+// Films one script against a running app and writes the video, frames and result.json to `out`.
+async function film({ chromium, devices, expect: rawExpect }, takeFile, script, out, label, extra) {
+  const { claim, url, device, context: contextOptions, flow } = script;
+  if (!(await responds(url))) throw new Stop(`Nothing is answering at ${url}. Start the app, or pass --serve "your dev command".`);
+  const code = git();
+  const browser = await chromium.launch();
+  try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...devices[device], ...contextOptions });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
@@ -220,7 +239,7 @@ async function record(takeFile, opts) {
       if (name) marks.push({ at: (Date.now() - started - ms / 3) / 1000, name });
     };
     const version = code.commit ? ` · ${code.commit.slice(0, 7)}${code.dirty ? " + uncommitted changes" : ""}` : "";
-    await show({ kind: "title", label: `Take ${number}${version}`, text: claim });
+    await show({ kind: "title", label: `${label}${version}`, text: claim });
     await sleep(2300);
     await show({});
     // No action labels: Playwright's would print the value of every fill, passwords included.
@@ -264,26 +283,81 @@ async function record(takeFile, opts) {
     const source = readFileSync(takeFile);
     copyFileSync(takeFile, join(out, "script.mjs"));
     const result = {
-      take: number, max, verdict, claim, url, device: device ?? null, commit: code.commit, dirty: code.dirty,
+      ...extra(sha(source)), verdict, claim, url, device: device ?? null, commit: code.commit, dirty: code.dirty,
       checks: seen.checks, steps, problems, warnings: [...new Set(warnings)].slice(0, 20),
-      script: sha(source), scriptChanged: earlier.length > 0 && earlier.at(-1).script !== sha(source),
+      script: sha(source),
       video: relative(process.cwd(), video), videoHash: sha(readFileSync(video)), seconds: +seconds.toFixed(1), frames,
       recordedAt: new Date().toISOString(),
     };
     writeFileSync(join(out, "result.json"), JSON.stringify(result, null, 2) + "\n");
 
-    console.log(`\n${verdict === "pass" ? "CLAIM HELD" : "CLAIM FAILED"}  take ${number} of ${max}  ·  ${claim}`);
-    for (const s of steps) console.log(`  ${s.ok ? "ok  " : "FAIL"} ${s.name}${s.ok ? (s.checks ? "" : "  (no checks in this step)") : `\n${s.detail.split("\nCall log:")[0].trim().replace(/^/gm, "       ")}`}`);
-    for (const p of problems) if (!steps.some((s) => p.startsWith(`${s.name}: `))) console.log(`  FAIL ${p}`);
-    for (const w of result.warnings) console.log(`  warn console error: ${w}`);
-    if (result.scriptChanged) console.log("  note the take script changed since the last take; the PR comment will say so");
-    console.log(`\nVideo   ${result.video} (${result.seconds}s)\nFrames  look at every one before trusting the verdict:`);
-    for (const f of frames) console.log(`  ${f}`);
-    return verdict === "pass" ? 0 : 1;
-  } finally {
-    await browser?.close();
-    stopServer?.();
+    return result;
+  } finally { await browser.close(); }
+}
+
+function report({ verdict, claim, steps, problems, warnings, scriptChanged, video, seconds, frames }, which) {
+  console.log(`\n${verdict === "pass" ? "CLAIM HELD" : "CLAIM FAILED"}  ${which}  ·  ${claim}`);
+  for (const s of steps) console.log(`  ${s.ok ? "ok  " : "FAIL"} ${s.name}${s.ok ? (s.checks ? "" : "  (no checks in this step)") : `\n${s.detail.split("\nCall log:")[0].trim().replace(/^/gm, "       ")}`}`);
+  for (const p of problems) if (!steps.some((s) => p.startsWith(`${s.name}: `))) console.log(`  FAIL ${p}`);
+  for (const w of warnings) console.log(`  warn console error: ${w}`);
+  if (scriptChanged) console.log("  note the take script changed since the last take; the PR comment will say so");
+  console.log(`\nVideo   ${video} (${seconds}s)\nFrames  look at every one before trusting the verdict:`);
+  for (const f of frames) console.log(`  ${f}`);
+}
+
+// Saves the script that was filmed, not whatever the file says now, so an unproven edit cannot slip in.
+function keep(takeFile) {
+  if (!takeFile) throw new Stop("Usage: poof.mjs keep <take.mjs>");
+  const dir = proofDir(takeFile), last = readTakes(dir).at(-1);
+  if (!last) throw new Stop("Nothing recorded yet. Only a check that held on camera can be kept.");
+  if (last.verdict !== "pass") throw new Stop(`Take ${last.take} failed. Only a check that held on camera can be kept.`);
+  const source = readFileSync(join(dir, `take-${last.take}`, "script.mjs"));
+  if (sha(source) !== last.script) throw new Stop("The saved script is not the one that was filmed. Record again.");
+  const file = join(KEPT, `${nameOf(takeFile)}.mjs`);
+  const before = existsSync(file) ? sha(readFileSync(file)) : null;
+  mkdirSync(KEPT, { recursive: true });
+  writeFileSync(file, source);
+  console.log(before === last.script ? `Already kept  ${file}` : `Kept    ${file}  ·  ${last.claim}`);
+  if (before && before !== last.script) console.log("  note this replaced an older check with the same name. Look at the diff: it must not prove less than before.");
+  console.log("Commit it with the code, after reading it for passwords, tokens and real people's data. Then: poof.mjs replay");
+  return 0;
+}
+
+async function replay(names, opts) {
+  const all = existsSync(KEPT) ? readdirSync(KEPT).filter((f) => f.endsWith(".mjs")).sort().map(nameOf) : [];
+  if (!all.length) throw new Stop(`No kept checks in ${KEPT}/. Record one that holds, then: poof.mjs keep <take.mjs>`);
+  const unknown = names.map(nameOf).filter((n) => !all.includes(n));
+  if (unknown.length) throw new Stop(`No kept check named ${unknown.join(", ")}. There is: ${all.join(", ")}`);
+  const playwright = await loadPlaywright();
+  // One unusable check must not hide what the others show, so its reason is reported in its own row.
+  const checks = [];
+  for (const name of names.length ? [...new Set(names.map(nameOf))] : all) {
+    const file = join(KEPT, `${name}.mjs`), out = join(proofDir("_replay"), name);
+    rmSync(out, { recursive: true, force: true }); // only the latest replay is kept
+    mkdirSync(out, { recursive: true });
+    const check = { name, file, out };
+    try { check.script = await loadTake(file, playwright); } catch (error) { check.unproven = reason(error); }
+    checks.push(check);
   }
+  const first = checks.find((c) => c.script);
+  const stopServer = opts.serve && first ? await serve(opts.serve, first.script.url, join(first.out, "server.log")) : null;
+  try {
+    for (const c of checks) {
+      if (!c.script) continue;
+      try { c.result = await film(playwright, c.file, c.script, c.out, "Replay", () => ({ replay: true })); } catch (error) { c.unproven = reason(error); }
+    }
+  } finally { stopServer?.(); }
+
+  const broke = checks.filter((c) => c.result?.verdict === "fail"), unproven = checks.filter((c) => c.unproven);
+  for (const { result } of broke) report(result, "replay");
+  const bad = [broke.length && `${broke.length} broke`, unproven.length && `${unproven.length} could not run`].filter(Boolean).join(", ");
+  console.log(`\n${bad ? `REPLAY FAILED  ${bad}, of ${plural(checks.length, "kept check")}` : `ALL HELD  ${plural(checks.length, "kept check")}`}`);
+  for (const c of checks) {
+    console.log(`  ${c.unproven ? "??   " : c.result.verdict === "pass" ? "held " : "BROKE"} ${c.name}  ·  ${c.script?.claim ?? c.file}`);
+    if (c.unproven) console.log(`        ${c.unproven}`);
+    else console.log(`        ${c.result.verdict === "pass" ? "" : `${c.result.problems[0]}\n        `}${c.result.video}`);
+  }
+  return broke.length ? 1 : unproven.length ? 2 : 0;
 }
 
 function comment(takes) {
@@ -331,15 +405,17 @@ function post(takeFile, { yes }) {
   return 0;
 }
 
-const USAGE = 'Usage: poof.mjs setup | record <take.mjs> [--serve "cmd"] [--max 5] | post <take.mjs> [--yes]';
+const USAGE = 'Usage: poof.mjs setup | record <take.mjs> [--serve "cmd"] [--max 5] | keep <take.mjs> | replay [name...] [--serve "cmd"] | post <take.mjs> [--yes]';
 try {
-  const { values, positionals: [command, file] } = parseArgs({
+  const { values, positionals: [command, file, ...more] } = parseArgs({
     allowPositionals: true,
     options: { serve: { type: "string" }, max: { type: "string", default: "5" }, yes: { type: "boolean", default: false }, help: { type: "boolean", short: "h" } },
   });
   if (values.help) console.log(USAGE);
   else if (command === "setup") setup();
   else if (command === "record") process.exitCode = await record(file, values);
+  else if (command === "keep") process.exitCode = keep(file);
+  else if (command === "replay") process.exitCode = await replay(file ? [file, ...more] : [], values);
   else if (command === "post") process.exitCode = post(file, values);
   else throw new Stop(USAGE);
 } catch (error) {
